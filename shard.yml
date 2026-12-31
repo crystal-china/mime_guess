@@ -1,0 +1,14 @@
+name: mime_guess
+version: 0.1.0
+
+authors:
+  - Billy.Zheng <vil963@gmail.com>
+
+crystal: '>= 1.22.2'
+
+license: MIT
+
+repository: https://github.com/crystal-china/mime_guess
+
+description: |
+  MIME type lookup from filename extensions and lightweight file header detection.

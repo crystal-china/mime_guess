@@ -1,0 +1,267 @@
+require "./spec_helper"
+
+private class UnreadMimeSource < IO
+  def read(slice : Bytes) : Int32
+    raise "Filename lookup must not read IO"
+  end
+
+  def write(slice : Bytes) : NoReturn
+    raise IO::Error.new("Read-only source")
+  end
+end
+
+describe MimeGuess do
+  it "accepts extensions with or without a dot and returns nil for unknown ones" do
+    {"png", ".png", "PNG", ".PNG"}.each do |extension|
+      MimeGuess.from_extension?(extension).should eq("image/png")
+    end
+
+    {"", ".", "fud-unknown", ".fud-unknown"}.each do |extension|
+      MimeGuess.from_extension?(extension).should be_nil
+    end
+  end
+
+  it "does not read IO when a filename has a known or unknown extension" do
+    {
+      "photo.PNG"         => "image/png",
+      "photo.fud-unknown" => "application/octet-stream",
+    }.each do |filename, expected|
+      MimeGuess.guess(
+        filename,
+        io: UnreadMimeSource.new,
+      )[1].should eq(expected)
+    end
+  end
+
+  it "uses file headers only when the filename has no extension" do
+    {"", "document", ".hidden", "dir.png/document"}.each do |filename|
+      MimeGuess.guess(
+        filename,
+        io: IO::Memory.new("%PDF-1.7"),
+      ).should eq({".pdf", "application/pdf"})
+    end
+
+    MimeGuess.guess("document").should eq({".bin", "application/octet-stream"})
+    MimeGuess.guess(
+      "document",
+      io: IO::Memory.new("unrecognized content"),
+    ).should eq({".bin", "application/octet-stream"})
+  end
+
+  it "returns normalized suffixes from filenames and paths, not extension expressions" do
+    {
+      "/backup/archive.TAR.GZ" => ".tar.gz",
+      "archive.pdf.zip"        => ".pdf.zip",
+      "report.final.pdf"       => ".pdf",
+      "folder.tar/report.gz"   => ".gz",
+      "archive.tar.myformat"   => ".myformat",
+      "photo.MYFORMAT"         => ".myformat",
+      ".tar.gz"                => ".gz",
+      "document"               => ".bin",
+    }.each do |filename, extension|
+      actual_extension, mime_type = MimeGuess.guess(filename)
+
+      actual_extension.should eq(extension)
+      mime_type.should eq(MimeGuess.from_filename?(filename) || MimeGuess::FALLBACK_MIME_TYPE)
+    end
+
+    extension, mime_type = MimeGuess.guess(
+      "document",
+      io: IO::Memory.new("%PDF-1.7"),
+    )
+
+    extension.should eq(".pdf")
+    mime_type.should eq("application/pdf")
+  end
+
+  it "limits header reads and leaves the caller's IO open at its new position" do
+    source = IO::Memory.new("skip" + "%PDF-" + "x" * (4096 - 5) + "tail")
+    source.skip(4)
+
+    MimeGuess.from_io?(source).should eq("application/pdf")
+    source.pos.should eq(4 + 4096)
+    source.closed?.should be_false
+    source.gets_to_end.should eq("tail")
+  end
+
+  it "recognizes FLAC and WAV without confusing other RIFF formats" do
+    {
+      "fLaC"                     => "audio/flac",
+      "RIFF\x00\x00\x00\x00WAVE" => "audio/wav",
+    }.each do |header, mime_type|
+      MimeGuess.from_io?(IO::Memory.new(header)).should eq(mime_type)
+    end
+
+    {"fLa", "xfLaC", "RIFF\x00\x00\x00\x00WAV", "RIFF\x00\x00\x00\x00AVI ", "xxxx\x00\x00\x00\x00WAVE"}.each do |header|
+      MimeGuess.from_io?(IO::Memory.new(header)).should be_nil
+    end
+  end
+
+  it "recognizes POSIX and GNU TAR markers only at their fixed offset" do
+    {"ustar\x00", "ustar "}.each do |marker|
+      MimeGuess.from_io?(IO::Memory.new("\x00" * 257 + marker)).should eq("application/x-tar")
+    end
+
+    {"ustar\x00", "\x00" * 256 + "ustar\x00", "\x00" * 258 + "ustar\x00",
+     "\x00" * 257 + "ustar", "\x00" * 257 + "ustarx", "\x00" * 512}.each do |header|
+      MimeGuess.from_io?(IO::Memory.new(header)).should be_nil
+    end
+  end
+
+  it "looks up the final filename extension without inspecting content" do
+    {
+      "photo.JPEG"       => "image/jpeg",
+      "icon.svg"         => "image/svg+xml",
+      "photo.avif"       => "image/avif",
+      "manual.pdf"       => "application/pdf",
+      "backup.tar.gz"    => "application/gzip",
+      "archive.zip"      => "application/zip",
+      "archive.7z"       => "application/x-7z-compressed",
+      "backup.zst"       => "application/zstd",
+      "report.docx"      => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "table.xlsx"       => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "movie.mp4"        => "video/mp4",
+      "sound.flac"       => "audio/flac",
+      "notes.md"         => "text/markdown",
+      "missing/path.TXT" => "text/plain",
+    }.each do |filename, mime_type|
+      MimeGuess.from_filename?(filename).should eq(mime_type)
+    end
+
+    {"", "README", ".png", "file.", "file.fud-unknown", "dir.png/README"}.each do |filename|
+      MimeGuess.from_filename?(filename).should be_nil
+    end
+  end
+
+  it "recognizes PDF and common compression signatures without parsing their contents" do
+    headers = {
+      "%PDF-"                => "application/pdf",
+      "PK\x03\x04"           => "application/zip",
+      "PK\x05\x06"           => "application/zip",
+      "PK\x07\x08"           => "application/zip",
+      "\x1f\x8b\x08"         => "application/gzip",
+      "BZh"                  => "application/x-bzip2",
+      "\xfd7zXZ\x00"         => "application/x-xz",
+      "\x28\xb5\x2f\xfd"     => "application/zstd",
+      "7z\xbc\xaf\x27\x1c"   => "application/x-7z-compressed",
+      "Rar!\x1a\x07\x00"     => "application/x-rar-compressed",
+      "Rar!\x1a\x07\x01\x00" => "application/x-rar-compressed",
+    }
+
+    headers.each do |signature, mime_type|
+      {signature, signature + "arbitrary content"}.each do |content|
+        MimeGuess.from_io?(IO::Memory.new(content)).should eq(mime_type)
+      end
+
+      (0...signature.bytesize).each do |size|
+        MimeGuess.from_io?(IO::Memory.new(signature.byte_slice(0, size))).should be_nil
+      end
+
+      MimeGuess.from_io?(IO::Memory.new("x" + signature)).should be_nil
+    end
+  end
+
+  it "recognizes JPEG, PNG, GIF and WebP from their headers" do
+    headers = {
+      "\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01" => "image/jpeg",
+      "\x89PNG\r\n\x1a\n\x00\x00\x00\x0d"    => "image/png",
+      "GIF87a\x01\x00\x01\x00\x00\x00"       => "image/gif",
+      "GIF89a\x01\x00\x01\x00\x00\x00"       => "image/gif",
+      "RIFF\x16\x00\x00\x00WEBP"             => "image/webp",
+    }
+
+    headers.each do |header, mime_type|
+      MimeGuess.from_io?(IO::Memory.new(header)).should eq(mime_type)
+    end
+  end
+
+  it "recognizes AVIF from a fixed major brand without validating the rest of the box" do
+    headers = {
+      "\x00\x00\x00\x10ftypavif",
+      "\x00\x00\x00\x10ftypavis",
+    }
+
+    headers.each do |header|
+      MimeGuess.from_io?(IO::Memory.new(header)).should eq("image/avif")
+    end
+  end
+
+  it "recognizes BMP, TIFF and BigTIFF signatures" do
+    headers = {
+      "BM\x1a\x00\x00\x00\x00\x00\x00\x00\x1a\x00\x00\x00"         => "image/bmp",
+      "II\x2a\x00\x08\x00\x00\x00\x00\x00\x00\x00"                 => "image/tiff",
+      "MM\x00\x2a\x00\x00\x00\x08\x00\x00\x00\x00"                 => "image/tiff",
+      "II\x2b\x00\x08\x00\x00\x00\x10\x00\x00\x00\x00\x00\x00\x00" => "image/tiff",
+      "MM\x00\x2b\x00\x08\x00\x00\x00\x00\x00\x00\x00\x00\x00\x10" => "image/tiff",
+    }
+
+    headers.each do |header, mime_type|
+      MimeGuess.from_io?(IO::Memory.new(header)).should eq(mime_type)
+    end
+  end
+
+  it "recognizes SVG roots with whitespace, an XML declaration or comments" do
+    headers = {
+      "<svg/>",
+      "<svg></svg>",
+      "\n\t<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>",
+      "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<svg/>",
+      "\uFEFF<?xml version=\"1.0\"?>\n<!-- icon -->\n<!-- another comment -->\n<svg/>",
+    }
+
+    headers.each do |header|
+      MimeGuess.from_io?(IO::Memory.new(header)).should eq("image/svg+xml")
+    end
+  end
+
+  it "requires SVG to be the root rather than matching arbitrary text or HTML" do
+    headers = {
+      "plain text mentions <svg/>",
+      "<html><body><svg/></body></html>",
+      "<!-- <svg/> --> <html/>",
+      "<svg-icon/>",
+      "<svgx/>",
+      "<?xml version=\"1.0\"?><html/>",
+      "\xff<svg/>",
+      " " * 4096 + "<svg/>",
+    }
+
+    headers.each do |header|
+      MimeGuess.from_io?(IO::Memory.new(header)).should be_nil
+    end
+  end
+
+  it "leaves compatible-brand-only and extended-length AVIF headers unsupported" do
+    headers = {
+      "\x00\x00\x00\x18ftypmif1\x00\x00\x00\x00miafavif",
+      "\x00\x00\x00\x18ftypmsf1\x00\x00\x00\x00miafavis",
+      "\x00\x00\x00\x01ftyp\x00\x00\x00\x00\x00\x00\x00\x18avif\x00\x00\x00\x00",
+    }
+
+    headers.each do |header|
+      MimeGuess.from_io?(IO::Memory.new(header)).should be_nil
+    end
+  end
+
+  it "rejects empty, short, unrelated and misleading headers" do
+    headers = {
+      "",
+      "\xff\xd8\xff",
+      "\x89PNG\r\n\x1a\n",
+      "GIF89a",
+      "BM",
+      "II\x2a\x00",
+      "\x00\x00\x00\x10ftypavi",
+      "not an image: WEBP avif",
+      "\x00\x00\x00\x10xxxxavif",
+      "\x00\x00\x00\x14ftypheic\x00\x00\x00\x00mif1",
+      "\x00\x00\x00\x10ftypmif1avif",
+      "\x00\x00\x00\x10ftypmif1\x00\x00\x00\x00avif",
+      "\x00\x00\x00\x18ftypmif1\x00\x00\x00\x00xavifxxx",
+    }
+
+    headers.each do |header|
+      MimeGuess.from_io?(IO::Memory.new(header)).should be_nil
+    end
+  end
+end
