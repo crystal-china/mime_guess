@@ -69,6 +69,11 @@ module MimeGuess
 
   private FILE_SIGNATURES = {
     {"fLaC".to_slice, {".flac", "audio/flac"}},
+    {"FLV\x01".to_slice, {".flv", "video/x-flv"}},
+    {"\x00\x00\x01\xba".to_slice, {".mpg", "video/mpeg"}},
+    {"\x00\x00\x01\xb3".to_slice, {".m2v", "video/mpeg"}},
+    {"\x30\x26\xb2\x75\x8e\x66\xcf\x11\xa6\xd9\x00\xaa\x00\x62\xce\x6c".to_slice, {".asf", "video/x-ms-asf"}},
+    {"OggS\x00".to_slice, {".ogx", "application/ogg"}},
     {"%PDF-".to_slice, {".pdf", "application/pdf"}},
     {"PK\x03\x04".to_slice, {".zip", "application/zip"}},
     {"PK\x05\x06".to_slice, {".zip", "application/zip"}},
@@ -82,7 +87,7 @@ module MimeGuess
     {"Rar!\x1a\x07\x01\x00".to_slice, {".rar", "application/x-rar-compressed"}},
   }
 
-  # 从 IO 当前位置读取最多 4 KiB 文件头，识别图片、文档、归档和音频。
+  # 从 IO 当前位置读取最多 4 KiB 文件头，识别图片、文档、归档和媒体容器。
   # 只识别类型，不验证文件完整性；未知类型返回 nil。
   def self.from_io?(io : IO) : String?
     detect(io).try { |file_type| file_type[1] }
@@ -94,7 +99,7 @@ module MimeGuess
     bytes_read = io.read_greedy(header)
     header = header[0, bytes_read]
 
-    # WebP、WAV 和 AVIF 都需要访问偏移量 8～11 的数据
+    # RIFF 格式和 AVIF 都需要访问偏移量 8～11 的数据
     # 这样只需要一次长度判断，后面的固定 Slice 访问都是安全的。
     if header.size >= 12
       return {".jpg", "image/jpeg"} if header[0, 3] == JPEG_SIGNATURE
@@ -103,9 +108,16 @@ module MimeGuess
 
       return {".gif", "image/gif"} if header[0, 6].in?({"GIF87a".to_slice, "GIF89a".to_slice})
 
-      return {".webp", "image/webp"} if header[0, 4] == "RIFF".to_slice && header[8, 4] == "WEBP".to_slice
-
-      return {".wav", "audio/wav"} if header[0, 4] == "RIFF".to_slice && header[8, 4] == "WAVE".to_slice
+      if header[0, 4] == "RIFF".to_slice
+        case header[8, 4]
+        when "WEBP".to_slice
+          return {".webp", "image/webp"}
+        when "WAVE".to_slice
+          return {".wav", "audio/wav"}
+        when "AVI ".to_slice
+          return {".avi", "video/x-msvideo"}
+        end
+      end
 
       return {".bmp", "image/bmp"} if header[0, 2] == "BM".to_slice
 

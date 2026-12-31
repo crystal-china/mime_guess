@@ -48,6 +48,9 @@ headers, falling back to `.bin` when unrecognized or no IO is supplied.
 Header detection selects a canonical extension directly (for example, `.jpg`
 for JPEG and `.tiff` for TIFF), without reverse-searching the MIME table.
 SVG is identified by its filename extension only, not by inspecting IO content.
+Media header detection includes AVI, FLV v1, MPEG program/video streams, ASF,
+and Ogg v0. It identifies containers, not codecs or browser playback support;
+generic Ogg content uses `.ogx` and `application/ogg`.
 
 **Pass a filename or path to `guess`, not an extension such as `.tar.gz`.**
 It does not distinguish extension expressions from filenames: `.tar.gz` is treated

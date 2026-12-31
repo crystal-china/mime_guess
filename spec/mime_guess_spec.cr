@@ -126,7 +126,41 @@ describe MimeGuess do
       MimeGuess.from_io?(IO::Memory.new(header)).should eq(mime_type)
     end
 
-    {"fLa", "xfLaC", "RIFF\x00\x00\x00\x00WAV", "RIFF\x00\x00\x00\x00AVI ", "xxxx\x00\x00\x00\x00WAVE"}.each do |header|
+    {"fLa", "xfLaC", "RIFF\x00\x00\x00\x00WAV", "RIFF\x00\x00\x00\x00XXXX", "xxxx\x00\x00\x00\x00WAVE"}.each do |header|
+      MimeGuess.from_io?(IO::Memory.new(header)).should be_nil
+    end
+  end
+
+  it "recognizes simple media containers without identifying their codecs" do
+    headers = {
+      "RIFF\x00\x00\x00\x00AVI "                                         => {".avi", "video/x-msvideo"},
+      "FLV\x01"                                                          => {".flv", "video/x-flv"},
+      "\x00\x00\x01\xba"                                                 => {".mpg", "video/mpeg"},
+      "\x00\x00\x01\xb3"                                                 => {".m2v", "video/mpeg"},
+      "\x30\x26\xb2\x75\x8e\x66\xcf\x11\xa6\xd9\x00\xaa\x00\x62\xce\x6c" => {".asf", "video/x-ms-asf"},
+      "OggS\x00"                                                         => {".ogx", "application/ogg"},
+    }
+
+    headers.each do |header, expected|
+      {header, header + "arbitrary payload"}.each do |content|
+        MimeGuess.guess(
+          "media",
+          io: IO::Memory.new(content),
+        ).should eq(expected)
+
+        MimeGuess.from_io?(IO::Memory.new(content)).should eq(expected[1])
+      end
+
+      MimeGuess.from_filename?("media#{expected[0]}").should eq(expected[1])
+
+      (0...header.bytesize).each do |size|
+        MimeGuess.from_io?(IO::Memory.new(header.byte_slice(0, size))).should be_nil
+      end
+
+      MimeGuess.from_io?(IO::Memory.new("x" + header)).should be_nil
+    end
+
+    {"FLV\x02", "OggS\x01", "RIFF\x00\x00\x00\x00AVIX"}.each do |header|
       MimeGuess.from_io?(IO::Memory.new(header)).should be_nil
     end
   end
