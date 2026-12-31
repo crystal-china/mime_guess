@@ -74,6 +74,41 @@ describe MimeGuess do
     mime_type.should eq("application/pdf")
   end
 
+  it "returns canonical extensions directly from content detection" do
+    headers = {
+      "\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01"       => {".jpg", "image/jpeg"},
+      "\x89PNG\r\n\x1a\n\x00\x00\x00\x0d"          => {".png", "image/png"},
+      "GIF89a\x01\x00\x01\x00\x00\x00"             => {".gif", "image/gif"},
+      "RIFF\x16\x00\x00\x00WEBP"                   => {".webp", "image/webp"},
+      "RIFF\x00\x00\x00\x00WAVE"                   => {".wav", "audio/wav"},
+      "BM\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00" => {".bmp", "image/bmp"},
+      "II\x2a\x00\x08\x00\x00\x00\x00\x00\x00\x00" => {".tiff", "image/tiff"},
+      "\x00\x00\x00\x10ftypavif"                   => {".avif", "image/avif"},
+      "<svg/>"                                     => {".svg", "image/svg+xml"},
+      "fLaC"                                       => {".flac", "audio/flac"},
+      "%PDF-"                                      => {".pdf", "application/pdf"},
+      "PK\x03\x04"                                 => {".zip", "application/zip"},
+      "\x1f\x8b\x08"                               => {".gz", "application/gzip"},
+      "BZh"                                        => {".bz2", "application/x-bzip2"},
+      "\xfd7zXZ\x00"                               => {".xz", "application/x-xz"},
+      "\x28\xb5\x2f\xfd"                           => {".zst", "application/zstd"},
+      "7z\xbc\xaf\x27\x1c"                         => {".7z", "application/x-7z-compressed"},
+      "Rar!\x1a\x07\x00"                           => {".rar", "application/x-rar-compressed"},
+      "Rar!\x1a\x07\x01\x00"                       => {".rar", "application/x-rar-compressed"},
+      "\x00" * 257 + "ustar\x00"                   => {".tar", "application/x-tar"},
+    }
+
+    headers.each do |header, expected|
+      MimeGuess.guess(
+        "document",
+        io: IO::Memory.new(header),
+      ).should eq(expected)
+
+      MimeGuess.from_io?(IO::Memory.new(header)).should eq(expected[1])
+      MimeGuess.from_extension?(expected[0]).should eq(expected[1])
+    end
+  end
+
   it "limits header reads and leaves the caller's IO open at its new position" do
     source = IO::Memory.new("skip" + "%PDF-" + "x" * (4096 - 5) + "tail")
     source.skip(4)

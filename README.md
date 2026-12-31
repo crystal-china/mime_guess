@@ -45,6 +45,8 @@ Known extensions are collected consecutively from right to left: `archive.tar.gz
 keeps `.tar.gz`, while `report.final.pdf` keeps `.pdf`. MIME uses only the final
 extension. Results use lowercase extensions; missing extensions are inferred from
 headers, falling back to `.bin` when unrecognized or no IO is supplied.
+Header detection selects a canonical extension directly (for example, `.jpg`
+for JPEG and `.tiff` for TIFF), without reverse-searching the MIME table.
 `guess` treats its input as a filename, not an extension expression: `.tar.gz`
 is a hidden filename with the extension `.gz`. Use `from_extension?` for explicit
 extension lookups.
