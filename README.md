@@ -48,6 +48,10 @@ headers, falling back to `.bin` when unrecognized or no IO is supplied.
 Header detection selects a canonical extension directly (for example, `.jpg`
 for JPEG and `.tiff` for TIFF), without reverse-searching the MIME table.
 SVG is identified by its filename extension only, not by inspecting IO content.
+AVIF detection checks `avif`/`avis` in the major or compatible brands of the first
+ordinary `ftyp` box. The complete box must fit within the 4 KiB header; truncated,
+unaligned, zero-sized and extended-size boxes are not supported. Bytes in the
+minor version or subsequent boxes are not treated as compatible brands.
 Media header detection includes AVI, FLV v1, MPEG program/video streams, ASF,
 and Ogg v0. It identifies containers, not codecs or browser playback support;
 generic Ogg content uses `.ogx` and `application/ogg`.

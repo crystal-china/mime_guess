@@ -119,7 +119,7 @@ describe MimeGuess do
       "RIFF\x00\x00\x00\x00WAVE"                   => {".wav", "audio/wav"},
       "BM\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00" => {".bmp", "image/bmp"},
       "II\x2a\x00\x08\x00\x00\x00\x00\x00\x00\x00" => {".tiff", "image/tiff"},
-      "\x00\x00\x00\x10ftypavif"                   => {".avif", "image/avif"},
+      "\x00\x00\x00\x10ftypavif\x00\x00\x00\x00"   => {".avif", "image/avif"},
       "fLaC"                                       => {".flac", "audio/flac"},
       "%PDF-"                                      => {".pdf", "application/pdf"},
       "PK\x03\x04"                                 => {".zip", "application/zip"},
@@ -279,14 +279,22 @@ describe MimeGuess do
     end
   end
 
-  it "recognizes AVIF from a fixed major brand without validating the rest of the box" do
+  it "recognizes AVIF major and compatible brands within the first ftyp box" do
     headers = {
-      "\x00\x00\x00\x10ftypavif",
-      "\x00\x00\x00\x10ftypavis",
+      "\x00\x00\x00\x10ftypavif\x00\x00\x00\x00",
+      "\x00\x00\x00\x10ftypavis\x00\x00\x00\x00",
+      "\x00\x00\x00\x18ftypmif1\x00\x00\x00\x00miafavif",
+      "\x00\x00\x00\x18ftypmsf1\x00\x00\x00\x00miafavis",
+      "\x00\x00\x00\x18ftypmif1\x00\x00\x00\x00avifmiaf" + "following box",
+      "\x00\x00\x10\x00ftypmif1\x00\x00\x00\x00" + "xxxx" * 1019 + "avif",
     }
 
     headers.each do |header|
       MimeGuess.from_io?(IO::Memory.new(header)).should eq("image/avif")
+      MimeGuess.guess(
+        "image",
+        io: IO::Memory.new(header),
+      ).should eq({".avif", "image/avif"})
     end
   end
 
@@ -313,11 +321,16 @@ describe MimeGuess do
     MimeGuess.guess("icon.svg").should eq({".svg", "image/svg+xml"})
   end
 
-  it "leaves compatible-brand-only and extended-length AVIF headers unsupported" do
+  it "rejects truncated, malformed and unsupported ftyp box sizes" do
     headers = {
-      "\x00\x00\x00\x18ftypmif1\x00\x00\x00\x00miafavif",
-      "\x00\x00\x00\x18ftypmsf1\x00\x00\x00\x00miafavis",
+      "\x00\x00\x00\x10ftypavif",
+      "\x00\x00\x00\x00ftypavif\x00\x00\x00\x00",
+      "\x00\x00\x00\x0cftypavif\x00\x00\x00\x00",
+      "\x00\x00\x00\x11ftypavif\x00\x00\x00\x00x",
+      "\x00\x00\x00\x18ftypmif1\x00\x00\x00\x00avif",
+      "\xff\xff\xff\xffftypavif\x00\x00\x00\x00",
       "\x00\x00\x00\x01ftyp\x00\x00\x00\x00\x00\x00\x00\x18avif\x00\x00\x00\x00",
+      "\x00\x00\x10\x04ftypmif1\x00\x00\x00\x00" + "xxxx" * 1020 + "avif",
     }
 
     headers.each do |header|

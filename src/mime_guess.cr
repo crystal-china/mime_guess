@@ -93,6 +93,27 @@ module MimeGuess
     detect(io).try { |file_type| file_type[1] }
   end
 
+  # 只在完整的普通 ftyp box 内检查 AVIF 品牌，不扫描后续 box。
+  private def self.avif_signature?(header : Bytes) : Bool
+    return false if header.size < 16 || header[4, 4] != "ftyp".to_slice
+
+    box_size = IO::ByteFormat::BigEndian.decode(UInt32, header)
+
+    return false if box_size < 16 || box_size > header.size || box_size % 4 != 0
+
+    return true if header[8, 4].in?(AVIF_BRANDS)
+
+    offset = 16
+
+    while offset < box_size
+      return true if header[offset, 4].in?(AVIF_BRANDS)
+
+      offset += 4
+    end
+
+    false
+  end
+
   # 检测时直接选定标准后缀，避免反向查表及依赖 MIME 表的排列顺序。
   private def self.detect(io : IO) : Tuple(String, String)?
     header = Bytes.new(4096)
@@ -123,8 +144,7 @@ module MimeGuess
 
       return {".tiff", "image/tiff"} if header[0, 4].in?(TIFF_SIGNATURES)
 
-      # AVIF 只检查固定位置的主要品牌 avif / avis。
-      return {".avif", "image/avif"} if header[4, 4] == "ftyp".to_slice && header[8, 4].in?(AVIF_BRANDS)
+      return {".avif", "image/avif"} if avif_signature?(header)
     end
 
     # 只比较文件头，不解压或区分 ZIP 内的 Office 等文档格式。
