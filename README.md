@@ -51,6 +51,11 @@ SVG is identified by its filename extension only, not by inspecting IO content.
 Media header detection includes AVI, FLV v1, MPEG program/video streams, ASF,
 and Ogg v0. It identifies containers, not codecs or browser playback support;
 generic Ogg content uses `.ogx` and `application/ogg`.
+Standard 188-byte MPEG-TS is detected from four aligned packet headers and uses
+`.ts` / `video/mp2t` for both filename and content guessing. Detection requires
+at least 568 bytes; 192/204-byte variants and arbitrary starting offsets are not
+supported. This checks sync bytes and non-reserved adaptation-field-control
+values, not complete stream validity.
 
 **Pass a filename or path to `guess`, not an extension such as `.tar.gz`.**
 It does not distinguish extension expressions from filenames: `.tar.gz` is treated

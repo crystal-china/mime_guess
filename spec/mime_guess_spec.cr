@@ -11,6 +11,42 @@ private class UnreadMimeSource < IO
 end
 
 describe MimeGuess do
+  it "recognizes aligned 188-byte MPEG-TS packets with valid control fields" do
+    content = ("\x47\x1f\xff\x10" + "\xff" * 184) * 4
+
+    {content.byte_slice(0, 568), content, content + "trailing bytes"}.each do |header|
+      MimeGuess.guess(
+        "stream",
+        io: IO::Memory.new(header),
+      ).should eq({".ts", "video/mp2t"})
+
+      MimeGuess.from_io?(IO::Memory.new(header)).should eq("video/mp2t")
+    end
+
+    MimeGuess.from_filename?("stream.ts").should eq("video/mp2t")
+  end
+
+  it "rejects incomplete, misaligned or invalid MPEG-TS headers" do
+    packet = "\x47\x1f\xff\x10" + "\xff" * 184
+    content = packet * 4
+
+    {0, 188, 564, 565, 567}.each do |size|
+      MimeGuess.from_io?(IO::Memory.new(content.byte_slice(0, size))).should be_nil
+    end
+
+    4.times do |index|
+      {0, 3}.each do |field|
+        broken = content.to_slice.dup
+        broken[index * 188 + field] = 0
+        MimeGuess.from_io?(IO::Memory.new(broken)).should be_nil
+      end
+    end
+
+    {"x" + content, ("\x00" * 4 + packet) * 4, (packet + "\x00" * 16) * 4, "G" * 752}.each do |header|
+      MimeGuess.from_io?(IO::Memory.new(header)).should be_nil
+    end
+  end
+
   it "accepts extensions with or without a dot and returns nil for unknown ones" do
     {"png", ".png", "PNG", ".PNG"}.each do |extension|
       MimeGuess.from_extension?(extension).should eq("image/png")

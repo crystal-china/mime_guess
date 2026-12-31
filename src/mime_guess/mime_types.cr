@@ -31,6 +31,7 @@
 #
 # 每个扩展名仅保留上游首选类型；按扩展名排序，便于维护。
 # 本地补充：.zst => application/zstd（RFC 8878）。
+# 本地调整：.ts => video/mp2t，区分标准 TS 与 .m2ts/.mts。
 module MimeGuess
   MIME_TYPES = {
     ".123"                      => "application/vnd.lotus-1-2-3",
@@ -1178,7 +1179,7 @@ module MimeGuess
     ".trig"                     => "application/trig",
     ".trm"                      => "application/x-msterminal",
     ".trx"                      => "application/xml",
-    ".ts"                       => "video/vnd.dlna.mpeg-tts",
+    ".ts"                       => "video/mp2t",
     ".tsd"                      => "application/timestamped-data",
     ".tsv"                      => "text/tab-separated-values",
     ".ttc"                      => "font/collection",

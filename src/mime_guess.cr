@@ -137,6 +137,17 @@ module MimeGuess
       return {".tar", "application/x-tar"}
     end
 
+    # 从首包开始检查四个 188 字节 TS 包头，不搜索任意偏移。
+    if header.size >= 188 * 3 + 4
+      transport_stream = 4.times.all? do |index|
+        offset = index * 188
+
+        header[offset] == 0x47 && (header[offset + 3] & 0x30) != 0
+      end
+
+      return {".ts", "video/mp2t"} if transport_stream
+    end
+
     nil
   end
 end
