@@ -27,23 +27,33 @@ module MimeGuess
     extension = suffix.downcase
 
     if extension.empty?
-      extension, mime_type = io.try { |source| detect(source) } || {".bin", FALLBACK_MIME_TYPE}
-    else
-      mime_type = from_extension?(extension) || FALLBACK_MIME_TYPE
+      return io.try { |source| detect(source) } || {".bin", FALLBACK_MIME_TYPE}
+    end
 
-      # 从右向左保留连续的已知后缀，不把普通文件名中的点一并保留。
-      if MIME_TYPES.has_key?(extension)
-        basename = File.basename(basename, suffix)
+    mime_type = MIME_TYPES[extension]?
 
-        loop do
-          suffix = File.extname(basename)
+    return {extension, FALLBACK_MIME_TYPE} unless mime_type
 
-          break unless MIME_TYPES.has_key?(suffix.downcase)
+    # 从右向左保留连续的已知后缀，不把普通文件名中的点一并保留。
+    basename = File.basename(
+      basename,
+      suffix,
+    )
 
-          extension = "#{suffix.downcase}#{extension}"
-          basename = File.basename(basename, suffix)
-        end
-      end
+    loop do
+      suffix = File.extname(basename)
+
+      break if suffix.empty?
+
+      normalized = suffix.downcase
+
+      break unless MIME_TYPES.has_key?(normalized)
+
+      extension = "#{normalized}#{extension}"
+      basename = File.basename(
+        basename,
+        suffix,
+      )
     end
 
     {extension, mime_type}
