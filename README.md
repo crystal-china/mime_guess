@@ -52,6 +52,11 @@ AVIF detection checks `avif`/`avis` in the major or compatible brands of the fir
 ordinary `ftyp` box. The complete box must fit within the 4 KiB header; truncated,
 unaligned, zero-sized and extended-size boxes are not supported. Bytes in the
 minor version or subsequent boxes are not treated as compatible brands.
+The same bounded `ftyp` check recognizes MP4 major brands `mp41`, `mp42`, `M4V `
+and QuickTime's `qt  `, returning `.mp4` / `video/mp4` or `.mov` /
+`video/quicktime`. Recognized major brands take precedence over compatible brands.
+Generic `isom`/`iso2` alone and MP4/MOV brands appearing only in the compatible
+list are not classified as video; tracks and codecs are not inspected.
 Media header detection includes AVI, FLV v1, MPEG program/video streams, ASF,
 and Ogg v0. It identifies containers, not codecs or browser playback support;
 generic Ogg content uses `.ogx` and `application/ogg`.

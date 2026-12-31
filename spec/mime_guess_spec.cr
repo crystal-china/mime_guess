@@ -298,6 +298,33 @@ describe MimeGuess do
     end
   end
 
+  it "recognizes explicit MP4 and QuickTime major brands" do
+    {
+      "mp41" => {".mp4", "video/mp4"},
+      "mp42" => {".mp4", "video/mp4"},
+      "M4V " => {".mp4", "video/mp4"},
+      "qt  " => {".mov", "video/quicktime"},
+    }.each do |brand, expected|
+      header = "\x00\x00\x00\x18ftyp#{brand}\x00\x00\x00\x00isomavif"
+
+      MimeGuess.guess(
+        "media",
+        io: IO::Memory.new(header),
+      ).should eq(expected)
+
+      MimeGuess.from_io?(IO::Memory.new(header)).should eq(expected[1])
+      MimeGuess.from_filename?("media#{expected[0]}").should eq(expected[1])
+    end
+
+    {"isom", "iso2", "mif1", "M4A ", "qtXX", "mp43"}.each do |brand|
+      header = "\x00\x00\x00\x14ftyp#{brand}\x00\x00\x00\x00mp42"
+
+      MimeGuess.from_io?(IO::Memory.new(header)).should be_nil
+    end
+
+    MimeGuess.from_io?(IO::Memory.new("\x00\x00\x00\x10ftypmp42")).should be_nil
+  end
+
   it "recognizes BMP, TIFF and BigTIFF signatures" do
     headers = {
       "BM\x1a\x00\x00\x00\x00\x00\x00\x00\x1a\x00\x00\x00"         => "image/bmp",

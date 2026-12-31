@@ -93,25 +93,32 @@ module MimeGuess
     detect(io).try { |file_type| file_type[1] }
   end
 
-  # 只在完整的普通 ftyp box 内检查 AVIF 品牌，不扫描后续 box。
-  private def self.avif_signature?(header : Bytes) : Bool
-    return false if header.size < 16 || header[4, 4] != "ftyp".to_slice
+  # 从完整的普通 ftyp box 推断格式，明确的主品牌优先，不扫描后续 box。
+  private def self.from_ftyp?(header : Bytes) : Tuple(String, String)?
+    return nil if header.size < 16 || header[4, 4] != "ftyp".to_slice
 
     box_size = IO::ByteFormat::BigEndian.decode(UInt32, header)
 
-    return false if box_size < 16 || box_size > header.size || box_size % 4 != 0
+    return nil if box_size < 16 || box_size > header.size || box_size % 4 != 0
 
-    return true if header[8, 4].in?(AVIF_BRANDS)
+    case header[8, 4]
+    when "avif".to_slice, "avis".to_slice
+      return {".avif", "image/avif"}
+    when "mp41".to_slice, "mp42".to_slice, "M4V ".to_slice
+      return {".mp4", "video/mp4"}
+    when "qt  ".to_slice
+      return {".mov", "video/quicktime"}
+    end
 
     offset = 16
 
     while offset < box_size
-      return true if header[offset, 4].in?(AVIF_BRANDS)
+      return {".avif", "image/avif"} if header[offset, 4].in?(AVIF_BRANDS)
 
       offset += 4
     end
 
-    false
+    nil
   end
 
   # 检测时直接选定标准后缀，避免反向查表及依赖 MIME 表的排列顺序。
@@ -120,7 +127,7 @@ module MimeGuess
     bytes_read = io.read_greedy(header)
     header = header[0, bytes_read]
 
-    # RIFF 格式和 AVIF 都需要访问偏移量 8～11 的数据
+    # RIFF 格式需要访问偏移量 8～11 的数据
     # 这样只需要一次长度判断，后面的固定 Slice 访问都是安全的。
     if header.size >= 12
       return {".jpg", "image/jpeg"} if header[0, 3] == JPEG_SIGNATURE
@@ -144,7 +151,9 @@ module MimeGuess
 
       return {".tiff", "image/tiff"} if header[0, 4].in?(TIFF_SIGNATURES)
 
-      return {".avif", "image/avif"} if avif_signature?(header)
+      if (file_type = from_ftyp?(header))
+        return file_type
+      end
     end
 
     # 只比较文件头，不解压或区分 ZIP 内的 Office 等文档格式。
