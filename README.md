@@ -47,9 +47,19 @@ extension. Results use lowercase extensions; missing extensions are inferred fro
 headers, falling back to `.bin` when unrecognized or no IO is supplied.
 Header detection selects a canonical extension directly (for example, `.jpg`
 for JPEG and `.tiff` for TIFF), without reverse-searching the MIME table.
-`guess` treats its input as a filename, not an extension expression: `.tar.gz`
-is a hidden filename with the extension `.gz`. Use `from_extension?` for explicit
-extension lookups.
+SVG is identified by its filename extension only, not by inspecting IO content.
+
+**Pass a filename or path to `guess`, not an extension such as `.tar.gz`.**
+It does not distinguish extension expressions from filenames: `.tar.gz` is treated
+as a hidden filename with the extension `.gz`, not as the compound suffix `.tar.gz`.
+No filename validation or required keyword argument is imposed.
+
+```crystal
+MimeGuess.guess("archive.tar.gz") # => {".tar.gz", "application/gzip"}
+MimeGuess.guess(".tar.gz")        # => {".gz", "application/gzip"} (hidden filename)
+MimeGuess.from_extension?(".gz")  # => "application/gzip" (explicit extension lookup)
+```
+
 IO reads consume bytes from the current position without closing or rewinding it.
 These are type guesses, not file validation. The shard does not save or rename files.
 

@@ -84,7 +84,6 @@ describe MimeGuess do
       "BM\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00" => {".bmp", "image/bmp"},
       "II\x2a\x00\x08\x00\x00\x00\x00\x00\x00\x00" => {".tiff", "image/tiff"},
       "\x00\x00\x00\x10ftypavif"                   => {".avif", "image/avif"},
-      "<svg/>"                                     => {".svg", "image/svg+xml"},
       "fLaC"                                       => {".flac", "audio/flac"},
       "%PDF-"                                      => {".pdf", "application/pdf"},
       "PK\x03\x04"                                 => {".zip", "application/zip"},
@@ -235,35 +234,13 @@ describe MimeGuess do
     end
   end
 
-  it "recognizes SVG roots with whitespace, an XML declaration or comments" do
-    headers = {
-      "<svg/>",
-      "<svg></svg>",
-      "\n\t<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>",
-      "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<svg/>",
-      "\uFEFF<?xml version=\"1.0\"?>\n<!-- icon -->\n<!-- another comment -->\n<svg/>",
-    }
-
-    headers.each do |header|
-      MimeGuess.from_io?(IO::Memory.new(header)).should eq("image/svg+xml")
-    end
-  end
-
-  it "requires SVG to be the root rather than matching arbitrary text or HTML" do
-    headers = {
-      "plain text mentions <svg/>",
-      "<html><body><svg/></body></html>",
-      "<!-- <svg/> --> <html/>",
-      "<svg-icon/>",
-      "<svgx/>",
-      "<?xml version=\"1.0\"?><html/>",
-      "\xff<svg/>",
-      " " * 4096 + "<svg/>",
-    }
-
-    headers.each do |header|
-      MimeGuess.from_io?(IO::Memory.new(header)).should be_nil
-    end
+  it "uses the filename only to identify SVG" do
+    MimeGuess.from_io?(IO::Memory.new("<svg/>")).should be_nil
+    MimeGuess.guess(
+      "document",
+      io: IO::Memory.new("<svg/>"),
+    ).should eq({".bin", "application/octet-stream"})
+    MimeGuess.guess("icon.svg").should eq({".svg", "image/svg+xml"})
   end
 
   it "leaves compatible-brand-only and extended-length AVIF headers unsupported" do

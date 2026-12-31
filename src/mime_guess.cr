@@ -65,8 +65,7 @@ module MimeGuess
     "II\x2a\x00".to_slice, "MM\x00\x2a".to_slice,
     "II\x2b\x00".to_slice, "MM\x00\x2b".to_slice,
   }
-  private AVIF_BRANDS   = {"avif".to_slice, "avis".to_slice}
-  private SVG_SIGNATURE = /\A(?:\x{FEFF})?\s*(?:<\?xml\s.*?\?>\s*)?(?:<!--.*?-->\s*)*<svg(?:\s|\/?>)/m
+  private AVIF_BRANDS = {"avif".to_slice, "avis".to_slice}
 
   private FILE_SIGNATURES = {
     {"fLaC".to_slice, {".flac", "audio/flac"}},
@@ -84,7 +83,7 @@ module MimeGuess
   }
 
   # 从 IO 当前位置读取最多 4 KiB 文件头，识别图片、文档、归档和音频。
-  # 只识别类型，不验证文件完整性，也不清洗 SVG；未知类型返回 nil。
+  # 只识别类型，不验证文件完整性；未知类型返回 nil。
   def self.from_io?(io : IO) : String?
     detect(io).try { |file_type| file_type[1] }
   end
@@ -125,11 +124,6 @@ module MimeGuess
     if header.size >= 263 && header[257, 6].in?({"ustar\x00".to_slice, "ustar ".to_slice})
       return {".tar", "application/x-tar"}
     end
-
-    # SVG 从根标签识别，允许 UTF-8 BOM、XML 声明及前置注释。
-    svg_header = String.new(header).scrub
-
-    return {".svg", "image/svg+xml"} if SVG_SIGNATURE.matches?(svg_header)
 
     nil
   end
